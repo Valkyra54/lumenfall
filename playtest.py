@@ -103,6 +103,8 @@ def main():
             assert idle.evaluate("window.__lumen.engine.state") == "playing"
             idle_dead_wave = None
             idle_dead_depth = 0
+            idle_dead_t = None
+            idle_start = time.time()
             deadline = time.time() + 45
             while time.time() < deadline:
                 idle.wait_for_timeout(1000)
@@ -115,10 +117,11 @@ def main():
                 if snap["state"] == "dead":
                     idle_dead_wave = snap["wave"]
                     idle_dead_depth = snap["depth"]
+                    idle_dead_t = time.time() - idle_start
                     break
             assert idle_dead_wave is not None, "idle player never died (no threat)"
             assert idle_dead_wave < 4, f"idle player reached wave {idle_dead_wave} (must die before wave 4)"
-            print(f"idle death: wave {idle_dead_wave}, depth {idle_dead_depth}m")
+            print(f"idle death: wave {idle_dead_wave}, depth {idle_dead_depth}m, after {idle_dead_t:.1f}s")
             idle.close()
 
             # 3. Live input + instant restart: a real key press starts the fall,
@@ -192,12 +195,94 @@ def main():
             page2.wait_for_timeout(200)
             assert page2.evaluate("window.__lumen.engine.paused") is False, "P did not resume"
             print("pause: P freezes and resumes the fall OK")
+
+            # 3c. DIVE RUSH: no pulse for 1.5 s arms it (HUD + speed lines),
+            # gems pay double while armed, and a pulse or a hit resets it.
+            # Runs in the gentle opening, where the only scoring event is the
+            # gem this test places by hand.
+            page3 = browser.new_page(viewport={"width": 1280, "height": 720})
+            page3.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type in ("error",) else None)
+            page3.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            page3.goto(f"http://localhost:{PORT}/", wait_until="load")
+            page3.wait_for_timeout(400)
+            page3.keyboard.press("Space")
+            page3.wait_for_timeout(300)
+            page3.evaluate("window.__lumen.engine.hull = 5")
+            deadline = time.time() + 4
+            while not page3.evaluate("window.__lumen.engine.rushActive"):
+                if time.time() > deadline:
+                    raise AssertionError("rush did not arm after 1.5 s without a pulse")
+                page3.wait_for_timeout(250)
+            print("rush: armed after 1.5 s without a pulse OK")
+
+            def place_gem(pg):
+                pg.evaluate(
+                    "(() => { const e = window.__lumen.engine; e.chain = 0;"
+                    " e.world.gems = [];"  # only the placed gem can pay in this window
+                    " e.world.gems.push({ x: e.player.x, y: e.player.y + 10, r: 12,"
+                    " taken: false, phase: 0 }); })()"
+                )
+
+            def read_rush(pg):
+                return pg.evaluate(
+                    "({rush: window.__lumen.engine.rushActive,"
+                    " gems: window.__lumen.engine.gems,"
+                    " bonus: window.__lumen.engine.scoreBonus,"
+                    " chain: window.__lumen.engine.chain,"
+                    " hull: window.__lumen.engine.hull})"
+                )
+
+            def gem_pays(pg, expected):
+                # A fresh gem arc can spawn a collectible gem in the same
+                # window; retry from a new baseline instead of flaking.
+                for _attempt in range(3):
+                    before = read_rush(pg)
+                    place_gem(pg)
+                    deadline = time.time() + 1
+                    after = before
+                    while time.time() < deadline:
+                        after = read_rush(pg)
+                        if after["gems"] == before["gems"] + 1:
+                            break
+                        pg.wait_for_timeout(100)
+                    if after["gems"] != before["gems"] + 1:
+                        continue
+                    if after["bonus"] - before["bonus"] == expected:
+                        return
+                    print(f"  gem window noisy (delta {after['bonus'] - before['bonus']}), retrying")
+                raise AssertionError(
+                    f"gem did not pay {expected} (last delta "
+                    f"{after['bonus'] - before['bonus']})"
+                )
+
+            # Gem pays double while the rush is armed (50 x 2, chain 0 -> x1).
+            gem_pays(page3, 100)
+            print("rush: gem pays 100 (2x) while armed OK")
+
+            # One pulse resets the rush; the next gem pays the plain 50.
+            page3.keyboard.press("Space")
+            page3.wait_for_timeout(250)
+            assert page3.evaluate("window.__lumen.engine.rushActive") is False, "pulse did not reset the rush"
+            gem_pays(page3, 50)
+            print("rush: pulse resets it, gem pays 50 again OK")
+            # The hit-reset leg is covered deterministically by test-rush.mjs
+            # (a live re-arm after the opening would be luck, not a test:
+            # random ledges keep resetting the timer).
+            page3.close()
             browser.close()
 
         print("console/page errors:", len(errors))
         for err in errors[:10]:
             print("  ", err)
         assert not errors, f"{len(errors)} console/page errors"
+
+        # 3d. Deterministic engine tests for DIVE RUSH (Node, fixed 1/60 s
+        # steps): rush arms, gem 2x, pulse reset, hit reset, idle death.
+        r = subprocess.run(["node", "test-rush.mjs"], cwd=WORKDIR,
+                           capture_output=True, text=True, timeout=60)
+        print(r.stdout, end="")
+        assert r.returncode == 0, f"test-rush.mjs failed: {r.stderr[:2000]}"
+        print("rush unit tests: PASS")
 
         # 4. main.ts determinism: two runs, identical dossier bytes.
         for tag in ("out1", "out2"):

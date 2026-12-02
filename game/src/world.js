@@ -14,7 +14,8 @@ function rowSpacing(wave) {
 export function createWorld(seed) {
   return {
     rng: mulberry32(seed),
-    nextSpawnY: 420, // first content below the starting platform
+    nextSpawnY: CONFIG.FIRST_ROW_Y, // first content ~1.2 s into the fall
+    trainingLeft: CONFIG.TRAINING_LEDGES, // fair centre gaps before random ones
     ledges: [],
     mines: [],
     spikes: [],
@@ -49,6 +50,16 @@ export function cullAbove(world, topY) {
 // decides how often a row carries a second hazard beside its main idea.
 function spawnRow(world, y, wave) {
   const rng = world.rng;
+
+  // Training rows: the first ledges of the fall thread a gap near the
+  // centre, so a new player learns the gap with a fair first look. After
+  // they run out, every gap is dealt at random.
+  if (world.trainingLeft > 0) {
+    world.trainingLeft -= 1;
+    spawnTrainingLedge(world, y);
+    if (chance(rng, 0.4)) spawnGemArc(world, y - 120, 1);
+    return;
+  }
 
   if (wave === 1) {
     // Wave 1 used to be 58% pure-gem breather rows: the fall never
@@ -99,6 +110,21 @@ function spawnLedge(world, y, wave) {
     Math.max(CONFIG.LEDGE_GAP_MAX_FLOOR, CONFIG.LEDGE_GAP_MAX - wave * CONFIG.LEDGE_GAP_MAX_PER_WAVE),
   );
   const gapX = range(rng, WELL_X + 40, WELL_RIGHT - 40 - gapW);
+  world.ledges.push({ x: WELL_X, y, w: WELL_W, h: 22, gapX, gapW });
+}
+
+// A training ledge: same bar, but the gap sits near the centre of the well
+// (the player's drop line), so the first gaps are fair instead of random.
+// The jitter (±40) stays inside the narrowest gap's own margin, so a fall
+// straight down the centre always threads them.
+function spawnTrainingLedge(world, y) {
+  const rng = world.rng;
+  const gapW = range(rng, CONFIG.LEDGE_GAP_MIN, CONFIG.LEDGE_GAP_MAX);
+  const centre = (WELL_X + WELL_RIGHT) / 2;
+  const gapX = Math.max(
+    WELL_X + 40,
+    Math.min(WELL_RIGHT - 40 - gapW, centre - gapW / 2 + range(rng, -40, 40)),
+  );
   world.ledges.push({ x: WELL_X, y, w: WELL_W, h: 22, gapX, gapW });
 }
 

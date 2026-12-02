@@ -63,6 +63,11 @@ export class SoundBank {
     this.blip('sine', 1500, 1900, 0.05);
   }
 
+  rush() {
+    this.blip('sine', 660, 990, 0.09);
+    this.blip('sine', 990, 1480, 0.09, 0.08);
+  }
+
   hit() {
     this.blip('sawtooth', 170, 42, 0.28);
     this.blip('square', 90, 38, 0.2, 0.02);

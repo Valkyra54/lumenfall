@@ -57,6 +57,22 @@ export const CONFIG = {
   SHIELD_COST: 3, // hull paid for one shield that absorbs the next hit
   HIT_INVULN: 0.6, // seconds of mercy after taking a hit
 
+  // DIVE RUSH: fall without pulsing and the rush arms — gems pay double
+  // while it lasts. A pulse, or any hit, resets it. The risk is the reward:
+  // the fastest way down is also the most exposed way down.
+  RUSH_DELAY: 1.5, // seconds without a pulse before the rush arms
+  RUSH_GEM_MULT: 2, // gems pay this many times their score while rushing
+
+  // The opening: the first ledge comes ~1.2 s into the fall (620 px down
+  // from the 140 px start), and the first TRAINING_LEDGES ledges thread a
+  // gap near the centre, so a new player learns the gap before the shaft
+  // starts dealing random ones. The gaps are safe for a centred fall
+  // (jitter stays inside the gap's own margin), so the opening is a
+  // tutorial, not a lottery — and the DIVE RUSH can be discovered there.
+  // The threat is unchanged after that.
+  FIRST_ROW_Y: 620,
+  TRAINING_LEDGES: 8,
+
   // Scoring. Depth pays steadily; gems, kills and near-misses pay through the multiplier.
   METER_PX: 40, // 40 fallen pixels = 1 metre of depth
   WAVE_METERS: 100, // a new wave every 100 m

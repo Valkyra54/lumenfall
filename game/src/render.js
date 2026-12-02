@@ -27,6 +27,7 @@ export function render(ctx, e) {
 
   drawBackground(ctx, e);
   drawWell(ctx, e);
+  if (e.state === 'playing' && e.rushActive) drawRushLines(ctx, e);
   if (e.state !== 'title') {
     drawEntities(ctx, e);
     drawPlayer(ctx, e);
@@ -43,6 +44,24 @@ export function render(ctx, e) {
   if (e.flash > 0) {
     ctx.fillStyle = `rgba(255, 45, 85, ${(e.flash * 0.22).toFixed(3)})`;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  }
+  ctx.restore();
+}
+
+// DIVE RUSH speed lines: thin vertical streaks scrolling fast down the well,
+// so the rush reads as speed, not as a HUD label alone. Deterministic in
+// e.time, so a staged screenshot shows the same streaks every render.
+function drawRushLines(ctx, e) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(234, 246, 255, 0.16)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 14; i++) {
+    const x = WELL_X + ((i * 97 + 53) % WELL_W);
+    const y = ((i * 173 + e.time * 1400) % (VIEW_H + 120)) - 60;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + 46 + (i % 3) * 22);
+    ctx.stroke();
   }
   ctx.restore();
 }
@@ -363,7 +382,7 @@ function drawHud(ctx, e) {
   // pill is near-opaque now: at 0.55 the red spike teeth still showed through
   // and struck the depth line at 300px.
   ctx.fillStyle = 'rgba(4, 5, 10, 0.85)';
-  ctx.fillRect(VIEW_W / 2 - 170, 6, 340, 114);
+  ctx.fillRect(VIEW_W / 2 - 170, 6, 340, 140);
   // Score, giant, centre-top: the number the whole game is about.
   ctx.textAlign = 'center';
   ctx.font = mono(800, 64);
@@ -377,6 +396,12 @@ function drawHud(ctx, e) {
   ctx.font = mono(600, 17);
   ctx.fillStyle = '#a8c8dc';
   ctx.fillText(`${depthMeters(e)}m  ·  x${mult}`, VIEW_W / 2, 100);
+  // DIVE RUSH: gold, on its own line under the depth, only while armed.
+  if (e.rushActive) {
+    ctx.font = mono(700, 18);
+    ctx.fillStyle = COLORS.gold;
+    ctx.fillText('DIVE RUSH ×2', VIEW_W / 2, 130);
+  }
 
   // Hull: cyan diamonds, top-left, one per hull. Empty slots are outlines.
   for (let i = 0; i < CONFIG.HULL_MAX; i++) {
@@ -466,6 +491,7 @@ function drawTitle(ctx, e) {
   ctx.fillStyle = COLORS.dim;
   ctx.fillText('SPACE / CLICK — pulse: shoot down + brake the fall', VIEW_W / 2, 448);
   ctx.fillText('ARROWS / A D — steer   ·   gems are hull   ·   S — shield (−3)', VIEW_W / 2, 478);
+  ctx.fillText('NO PULSE FOR 1.5s — DIVE RUSH: gems pay ×2', VIEW_W / 2, 508);
   // Blinking call to action.
   if (Math.floor(e.time * 1.6) % 2 === 0) {
     ctx.font = font(800, 26);

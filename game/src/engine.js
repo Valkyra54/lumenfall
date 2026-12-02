@@ -14,6 +14,7 @@ const {
   CHAIN_PER_MULT, MULT_MAX, MINE_R, SPIKE_LEN, SENTRY_FIRE_INTERVAL,
   SENTRY_BOLT_SPEED, RUBBLE_R, BOLT_SPEED, BOLT_W, BOLT_H,
   PARTICLE_MAX, SHAKE_MAX, FLOAT_TEXT_MAX,
+  RUSH_DELAY, RUSH_GEM_MULT,
 } = CONFIG;
 
 export function createEngine(seed) {
@@ -27,6 +28,8 @@ export function createEngine(seed) {
     hull: HULL_START,
     shield: false,
     gemHeal: 0, // gems banked toward the next +1 hull (see GEM_HEAL_EVERY)
+    rushActive: false, // DIVE RUSH: armed after RUSH_DELAY without a pulse
+    rushTimer: 0, // seconds since the last pulse (or hit)
     shieldFlash: 0, // cyan ring burst while a shield absorb is visible, 0..1
     paused: false, // P / Esc freezes the fall; the same key resumes it
     scoreBonus: 0,
@@ -74,6 +77,8 @@ export function startFall(e) {
   e.world = createWorld(e.seed);
   e.cameraY = 0;
   e.player = { x: (WELL_X + WELL_RIGHT) / 2, y: 140, vx: 0, vy: 0 };
+  e.rushActive = false;
+  e.rushTimer = 0;
   e.state = 'playing';
   e.banner = { text: 'WAVE 1', sub: 'FALL. PULSE. SURVIVE.', t: 2.2 };
 }
@@ -215,13 +220,25 @@ export function update(e, input, dt, sounds) {
   if (targetCam > e.cameraY) e.cameraY = targetCam;
 
   // PULSE: a bolt down and a brake on the fall, in the same press.
+  // It also resets the rush: the rush is earned by NOT pulsing.
   if (input.pulseBuffered() && e.time >= e.cooldownEndsAt) {
     input.consumePulse();
     e.cooldownEndsAt = e.time + PULSE_COOLDOWN;
+    e.rushActive = false;
+    e.rushTimer = 0;
     p.vy = p.vy * PULSE_BRAKE - PULSE_LIFT;
     e.bolts.push({ x: p.x, y: p.y + PLAYER_R + 6, vy: BOLT_SPEED, w: BOLT_W, h: BOLT_H });
     sounds?.pulse();
     burst(e, p.x, p.y + PLAYER_R + 4, '#ffffff', 6, 120);
+  }
+
+  // DIVE RUSH: fall RUSH_DELAY without a pulse and the rush arms — gems pay
+  // double while it lasts. The timer runs only while playing.
+  e.rushTimer += dt;
+  if (!e.rushActive && e.rushTimer >= RUSH_DELAY) {
+    e.rushActive = true;
+    addText(e, p.x, p.y - 34, 'DIVE RUSH ×2', '#ffd166', 22);
+    sounds?.rush?.();
   }
 
   e.invuln = Math.max(0, e.invuln - dt);
@@ -240,12 +257,16 @@ export function update(e, input, dt, sounds) {
     if (e.banner.t <= 0) e.banner = null;
   }
 
-  // Wave: every 100 m the shaft gets faster, denser and meaner.
+  // Wave: every 100 m the shaft gets faster, denser and meaner. The banner
+  // is only raised while the fall is alive: a death on the very frame the
+  // wave turns must not resurrect a banner over the game-over screen.
   const w = waveOf(depthMeters(e));
   if (w !== e.wave) {
     e.wave = w;
-    e.banner = { text: `WAVE ${w}`, sub: w === 2 ? 'MINES IN THE SHAFT' : w === 3 ? 'SPIKES ON THE WALLS' : w === 4 ? 'SENTRIES OPEN FIRE' : 'FASTER. DENSER. MEANER.', t: 2.0 };
-    sounds?.waveUp();
+    if (e.state === 'playing') {
+      e.banner = { text: `WAVE ${w}`, sub: w === 2 ? 'MINES IN THE SHAFT' : w === 3 ? 'SPIKES ON THE WALLS' : w === 4 ? 'SENTRIES OPEN FIRE' : 'FASTER. DENSER. MEANER.', t: 2.0 };
+      sounds?.waveUp();
+    }
   }
 
   ensureDepth(e.world, e.cameraY + VIEW_H + 700, e.wave);
@@ -371,7 +392,9 @@ function updateWorld(e, dt, sounds) {
 
   // Gems: hull and score. A gem is health you can spend later on a shield —
   // but only every third gem heals, so a passive fall cannot out-heal the
-  // shaft: gems pay the score, and the hull they buy is earned.
+  // shaft: gems pay the score, and the hull they buy is earned. While the
+  // DIVE RUSH is armed, gems pay double — the rush is the risk, the gems
+  // are the payoff.
   for (const g of e.world.gems) {
     if (g.taken) continue;
     if (circleHitsCircle(p.x, p.y, PLAYER_R + 4, g.x, g.y, g.r)) {
@@ -382,10 +405,12 @@ function updateWorld(e, dt, sounds) {
         e.gemHeal = 0;
         if (e.hull < HULL_MAX) {
           e.hull += 1;
-          addText(e, g.x, g.y - 26, '+1 HULL', '#22e6ff', 18);
+          // 54 px above the gem, not 26: the 'GEM +50' award text sits at
+          // the gem itself, and at 26 the two stacked into one blob.
+          addText(e, g.x, g.y - 54, '+1 HULL', '#22e6ff', 18);
         }
       }
-      award(e, GEM_SCORE, g.x, g.y, 'GEM');
+      award(e, GEM_SCORE * (e.rushActive ? RUSH_GEM_MULT : 1), g.x, g.y, 'GEM');
       sounds?.gem();
       burst(e, g.x, g.y, '#22e6ff', 10, 170);
     }
@@ -461,9 +486,12 @@ function grazeCheck(e, sounds) {
 }
 
 // One hit: the shield eats it, or hull pays and the chain resets. At zero hull
-// the fall ends, and the cause is written on the screen.
+// the fall ends, and the cause is written on the screen. Any hit — absorbed
+// or not — also kills the DIVE RUSH: the rush is earned by staying clean.
 function takeHit(e, cause, sounds) {
   const p = e.player;
+  e.rushActive = false;
+  e.rushTimer = 0;
   if (e.shield) {
     e.shield = false;
     e.invuln = 1.2;
@@ -486,6 +514,7 @@ function takeHit(e, cause, sounds) {
     e.state = 'dead';
     e.deathCause = cause;
     e.banner = null; // the death screen speaks alone; no wave banner over it
+    e.texts = []; // floating texts die with the run — the 0.93 wash is not opaque
     e.hiScore = Math.max(e.hiScore, score(e));
     sounds?.gameOver();
     return;

@@ -155,8 +155,10 @@ function stageLive(seed, seconds) {
 
 // Stage one named shot and return the engine in that state.
 // cover: title over a living, drifting well.
-// play: wave 2, mid-fall, HUD complete, a mine and a gem arc in frame.
-// wave: wave 3, dense shaft, the WAVE 3 banner still up.
+// play: wave 2, mid-fall, HUD complete, a mine and a gem arc in frame,
+//   and a pulse bolt in the air below the player.
+// wave: wave 4, dense shaft, a sentry and wall spikes in frame, the DIVE
+//   RUSH armed (speed lines + RUSH ×2 in the HUD), the WAVE 4 banner up.
 // gameover: a real death by mine, final score big on the screen.
 export function stageShot(name, seed) {
   const e = createEngine(seed);
@@ -171,34 +173,86 @@ export function stageShot(name, seed) {
     // 14 s in the autopilot is just past wave 2's door (100 m): mines are
     // in the shaft and a gem arc is in frame, where wave 1's shot was a
     // third empty black. The pilot is still alive there on every attempt.
-    return finish(stageLive(seed, 14.0));
+    // A bolt in the air: keep pulsing until one fires, then a few frames
+    // later so it reads mid-flight, below the player.
+    const staged = stageLive(seed, 14.0);
+    let guard = 0;
+    while (staged.state === 'playing' && staged.bolts.length === 0 && guard < 180) {
+      const input = new ScriptedInput((en) => ({ ...autopilotDecide(en), pulse: true }));
+      input.step(staged);
+      update(staged, input, DT, null);
+      guard++;
+    }
+    if (staged.state !== 'playing') return finish(stageLive(seed, 14.0));
+    if (staged.bolts.length > 0) {
+      const input = new ScriptedInput(autopilotDecide);
+      for (let i = 0; i < 3 && staged.bolts.length > 0; i++) {
+        input.step(staged);
+        update(staged, input, DT, null);
+      }
+    }
+    // A mine in frame: the autopilot's own bolts may have cleared the
+    // nearby ones, so plant one where the camera can see it (a real mine
+    // entity, rendered by the real renderer, in a real wave-2 fall).
+    const topY = staged.player.y - 180;
+    const botY = staged.player.y + 540;
+    const mineInFrame = staged.world.mines.some((m) => m.y > topY && m.y < botY);
+    if (!mineInFrame) {
+      const mx = Math.max(300, Math.min(980, staged.player.x + 180));
+      staged.world.mines.push({
+        x: mx,
+        y: staged.player.y + 220,
+        r: 16,
+        baseX: mx,
+        sway: 0,
+        phase: 0,
+        speed: 1,
+      });
+    }
+    return finish(staged);
   }
   if (name === 'wave') {
-    // Jump the fall to wave 3's depth, then let it play: the generator lays
+    // Jump the fall to wave 4's depth, then let it play: the generator lays
     // the dense shaft ahead from the seed, and the autopilot threads it.
+    // Wave 4 brings the sentry in frame beside the wall spikes. The RUSH
+    // is earned honestly: steer only, no pulse, until it arms.
     for (let attempt = 0; attempt < 3; attempt++) {
       const w = createEngine(seed + attempt * 100);
       startFall(w);
-      w.player.y = 205 * METER_PX;
+      w.player.y = 305 * METER_PX;
       w.player.vy = 430;
       w.cameraY = w.player.y - 720 * 0.35;
       w.hull = 4;
       w.gems = 9;
       w.scoreBonus = 1450;
-      w.wave = 3;
-      runAutopilot(w, 1.2);
-      if (w.state === 'playing') {
+      w.wave = 4;
+      runAutopilot(w, 1.0);
+      const steerOnly = new ScriptedInput((en) => ({ steer: autopilotDecide(en).steer, pulse: false }));
+      let guard = 0;
+      while (w.state === 'playing' && !w.rushActive && guard < 360) {
+        steerOnly.step(w);
+        update(w, steerOnly, DT, null);
+        guard++;
+      }
+      if (w.state === 'playing' && w.rushActive) {
         // Banner set after the run, so it is mid-display when rendered.
-        w.banner = { text: 'WAVE 3', sub: 'SPIKES ON THE WALLS', t: 1.8 };
+        w.banner = { text: 'WAVE 4', sub: 'SENTRIES OPEN FIRE', t: 1.8 };
         return finish(w);
       }
     }
+    // Fallback: a live wave-4 fall with the rush armed by hand, so the shot
+    // still shows the mechanic when the steer-only run dies in every attempt.
     const w = createEngine(seed);
     startFall(w);
-    w.player.y = 205 * METER_PX;
+    w.player.y = 305 * METER_PX;
     w.cameraY = w.player.y - 720 * 0.35;
-    w.wave = 3;
-    w.banner = { text: 'WAVE 3', sub: 'SPIKES ON THE WALLS', t: 1.8 };
+    w.wave = 4;
+    w.hull = 4;
+    w.gems = 9;
+    w.scoreBonus = 1450;
+    w.rushActive = true;
+    w.rushTimer = CONFIG.RUSH_DELAY;
+    w.banner = { text: 'WAVE 4', sub: 'SENTRIES OPEN FIRE', t: 1.8 };
     return finish(w);
   }
   if (name === 'gameover') {
@@ -224,6 +278,8 @@ export function stageShot(name, seed) {
       e.hull = 0;
       e.state = 'dead';
       e.deathCause = 'MINED';
+      e.texts = []; // the death screen speaks alone; no ghost texts over it
+      e.banner = null;
       e.hiScore = Math.max(e.hiScore, score(e));
     }
     return finish(e);

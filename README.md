@@ -16,14 +16,23 @@ Near-misses pay: graze a hazard without touching it and the chain grows; take a
 hit and the chain — and the multiplier — resets. Every 100 m the wave climbs:
 faster falls, denser hazards, and a new kind of trouble each wave.
 
+**DIVE RUSH:** fall 1.5 s without pulsing and the rush arms — gems pay double
+while it lasts, and the HUD shows DIVE RUSH ×2 with speed lines down the well.
+A pulse, or any hit, resets it. The fastest way down is also the most exposed
+way down.
+
+The fall opens gently: the first ledge comes about 1.2 s in, and the first few
+gaps sit near the centre, so a new player learns the thread before the shaft
+starts dealing random gaps.
+
 - Wave 1 — ledges with gaps to thread
 - Wave 2 — drifting mines
 - Wave 3 — spikes on the walls
 - Wave 4 — sentries that open fire
 - Wave 5+ — cracked rubble to shoot through, faster and denser
 
-Death always says why: SPIKED ON A LEDGE, MINED, SHREDDED BY SPIKES, CAUGHT BY A
-BOLT, CRUSHED ON RUBBLE. Restart is instant — **R** or a click — and the next fall starts at once.
+Death always says why: SPIKED ON A LEDGE, MINED, SHREDDED BY SPIKES, SLAMMED A
+SENTRY, CAUGHT BY A BOLT, CRUSHED ON RUBBLE. Restart is instant — **R** or a click — and the next fall starts at once.
 
 Built for the make.fun "Make the best arcade game" bounty. Vanilla Canvas 2D +
 WebAudio, no build step, no network, no external assets. Play it with
